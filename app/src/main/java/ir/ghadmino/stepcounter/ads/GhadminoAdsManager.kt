@@ -34,6 +34,10 @@ object GhadminoAdsManager {
     private const val MIN_ATTEMPT_INTERVAL_MS = 60 * 1000L
 
     @Volatile private var tapsellInterstitialInFlight = false
+    @Volatile private var rewardedLoaded = false
+    @Volatile private var rewardedInFlight = false
+    @Volatile private var pendingRewardCallback: (() -> Unit)? = null
+    @Volatile private var lastRewardActivity: Activity? = null
     private var navigationCount = 0
     private var sessionStartedAt = 0L
     private var lastInterstitialAt = 0L
@@ -47,6 +51,21 @@ object GhadminoAdsManager {
             override fun onInterstitialAdLoaded(placementId: String) { log("Adivery interstitial loaded") }
             override fun onInterstitialAdShown(placementId: String) { log("Adivery interstitial shown") }
             override fun onInterstitialAdClosed(placementId: String) { log("Adivery interstitial closed") }
+            override fun onRewardedAdLoaded(placementId: String) {
+                if (placementId == AdsConfig.ADIVERY_REWARDED) rewardedLoaded = true
+                log("Adivery rewarded loaded")
+            }
+            override fun onRewardedAdShown(placementId: String) { log("Adivery rewarded shown") }
+            override fun onRewardedAdClosed(placementId: String, isRewarded: Boolean) {
+                if (placementId != AdsConfig.ADIVERY_REWARDED) return
+                rewardedLoaded = false
+                rewardedInFlight = false
+                val callback = pendingRewardCallback
+                pendingRewardCallback = null
+                // Reward only after a full watch (isRewarded), never fake.
+                if (isRewarded) callback?.invoke()
+                lastRewardActivity?.let { prepareRewarded(it) }
+            }
             override fun onAppOpenAdLoaded(placementId: String) { log("Adivery app-open loaded") }
             override fun onAppOpenAdShown(placementId: String) { log("Adivery app-open shown") }
             override fun onAppOpenAdClosed(placementId: String) { log("Adivery app-open closed") }
@@ -62,6 +81,46 @@ object GhadminoAdsManager {
             .onFailure { Log.w(TAG, "Could not prepare Adivery interstitial", it) }
         runCatching { Adivery.prepareAppOpenAd(activity, AdsConfig.ADIVERY_APP_OPEN) }
             .onFailure { Log.w(TAG, "Could not prepare Adivery app-open", it) }
+        prepareRewarded(activity)
+    }
+
+    /** Rewarded is Adivery only (Ali's instruction); no Tapsell rewarded. */
+    fun prepareRewarded(activity: Activity) {
+        if (AdsConfig.ADIVERY_REWARDED.isBlank()) return
+        if (activity.isFinishing || activity.isDestroyed) return
+        lastRewardActivity = activity
+        runCatching { Adivery.prepareRewardedAd(activity, AdsConfig.ADIVERY_REWARDED) }
+            .onFailure { Log.w(TAG, "Could not prepare Adivery rewarded", it) }
+    }
+
+    /**
+     * Show Adivery rewarded. [onReward] fires only after a full watch.
+     * [onUnavailable] fires when placement id is missing or ad not loaded.
+     */
+    fun showRewarded(activity: Activity, onReward: () -> Unit, onUnavailable: () -> Unit) {
+        if (AdsConfig.ADIVERY_REWARDED.isBlank() || rewardedInFlight ||
+            activity.isFinishing || activity.isDestroyed
+        ) {
+            onUnavailable()
+            return
+        }
+        val loaded = rewardedLoaded ||
+            runCatching { Adivery.isLoaded(AdsConfig.ADIVERY_REWARDED) }.getOrDefault(false)
+        if (!loaded) {
+            prepareRewarded(activity)
+            onUnavailable()
+            return
+        }
+        rewardedInFlight = true
+        pendingRewardCallback = onReward
+        lastRewardActivity = activity
+        runCatching { Adivery.showAd(AdsConfig.ADIVERY_REWARDED) }
+            .onFailure {
+                Log.w(TAG, "Adivery rewarded show failed", it)
+                rewardedInFlight = false
+                pendingRewardCallback = null
+                onUnavailable()
+            }
     }
 
     /** Compatibility entry point for ad slots created after Activity startup. */

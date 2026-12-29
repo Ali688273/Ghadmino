@@ -2,6 +2,7 @@ package ir.ghadmino.stepcounter.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -65,6 +66,11 @@ fun GhadminoTheme(
 
     MaterialTheme(
         colorScheme = if (darkTheme) dark else light,
+        shapes = Shapes(
+            small = RoundedCornerShape(12.dp),
+            medium = RoundedCornerShape(20.dp),
+            large = RoundedCornerShape(28.dp)
+        ),
         content = content
     )
 }

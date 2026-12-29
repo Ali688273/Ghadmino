@@ -30,6 +30,10 @@ class SpeedTracker(private val context: Context) {
         get() = SpeedTrackerState.maximumSpeedKmh
     val activeMinutesToday: Int
         get() = SpeedTrackerState.activeMinutesToday
+    val distanceMetersToday: Float
+        get() = SpeedTrackerState.distanceMetersToday
+    val isRunning: Boolean
+        get() = SpeedTrackerState.isRunning
 
     @SuppressLint("MissingPermission")
     fun start() {
@@ -53,6 +57,7 @@ private object SpeedTrackerState {
     private const val KEY_MIN = "speed_min"
     private const val KEY_MAX = "speed_max"
     private const val KEY_ACTIVE_SECONDS = "active_seconds"
+    private const val KEY_DISTANCE_METERS = "distance_meters"
 
     @Volatile var currentSpeedKmh: Float = 0f
         private set
@@ -64,6 +69,9 @@ private object SpeedTrackerState {
         private set
     @Volatile var activeMinutesToday: Int = 0
         private set
+    @Volatile var distanceMetersToday: Float = 0f
+        private set
+    val isRunning: Boolean get() = started
 
     private var started = false
     private var lastStartElapsed = 0L
@@ -103,8 +111,8 @@ private object SpeedTrackerState {
             if (manager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
                 manager.requestLocationUpdates(
                     LocationManager.GPS_PROVIDER,
-                    1000L,
-                    0.5f,
+                    2000L,
+                    2f,
                     listener
                 )
                 registered = true
@@ -113,8 +121,8 @@ private object SpeedTrackerState {
             if (manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
                 manager.requestLocationUpdates(
                     LocationManager.NETWORK_PROVIDER,
-                    1500L,
-                    1f,
+                    5000L,
+                    5f,
                     listener
                 )
                 registered = true
@@ -164,8 +172,11 @@ private object SpeedTrackerState {
         if (previous != null && seconds >= 0.5f && seconds <= 10f && speed >= 0.5f) {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val activeSeconds = prefs.getLong(KEY_ACTIVE_SECONDS, 0L) + seconds.toLong()
-            prefs.edit().putLong(KEY_ACTIVE_SECONDS, activeSeconds).apply()
+            val distance = prefs.getFloat(KEY_DISTANCE_METERS, 0f) + previous.distanceTo(location)
+            prefs.edit().putLong(KEY_ACTIVE_SECONDS, activeSeconds)
+                .putFloat(KEY_DISTANCE_METERS, distance).apply()
             activeMinutesToday = (activeSeconds / 60L).toInt()
+            distanceMetersToday = distance
         }
 
         lastLocation = Location(location)
@@ -242,6 +253,7 @@ private object SpeedTrackerState {
         minimumSpeedKmh = if (samples > 0) prefs.getFloat(KEY_MIN, 0f) else 0f
         maximumSpeedKmh = if (samples > 0) prefs.getFloat(KEY_MAX, 0f) else 0f
         activeMinutesToday = (prefs.getLong(KEY_ACTIVE_SECONDS, 0L) / 60L).toInt()
+        distanceMetersToday = prefs.getFloat(KEY_DISTANCE_METERS, 0f)
     }
 
     fun stop(context: Context) {
@@ -269,6 +281,7 @@ private object SpeedTrackerState {
             .putFloat(KEY_MIN, 0f)
             .putFloat(KEY_MAX, 0f)
             .putLong(KEY_ACTIVE_SECONDS, 0L)
+            .putFloat(KEY_DISTANCE_METERS, 0f)
             .apply()
 
         currentSpeedKmh = 0f
@@ -276,6 +289,7 @@ private object SpeedTrackerState {
         minimumSpeedKmh = 0f
         maximumSpeedKmh = 0f
         activeMinutesToday = 0
+        distanceMetersToday = 0f
         lastLocation = null
         lastSpeedTimeMillis = 0L
         smoothedSpeedKmh = 0f

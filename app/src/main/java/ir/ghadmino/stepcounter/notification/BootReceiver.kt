@@ -17,6 +17,7 @@ class BootReceiver : BroadcastReceiver() {
 
         runCatching { ReminderScheduler.schedule(context) }
         runCatching { InactivityScheduler.schedule(context) }
+        runCatching { SmartReminders.rescheduleAll(context) }
 
         val granted =
             Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||

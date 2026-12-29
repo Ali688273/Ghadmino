@@ -19,6 +19,22 @@ import androidx.compose.material.icons.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Route
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import android.widget.Toast
+import ir.ghadmino.stepcounter.free.SpeedometerScreen
+import ir.ghadmino.stepcounter.free.GpsMapScreen
+import ir.ghadmino.stepcounter.free.SmartRemindersScreen
+import ir.ghadmino.stepcounter.free.MonthlyReportScreen
+import ir.ghadmino.stepcounter.free.WeightCalorieScreen
+import ir.ghadmino.stepcounter.level.LevelRepository
 import androidx.compose.material3.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -233,7 +249,9 @@ fun GhadminoApp(onThemeChanged: (String) -> Unit, onFontScaleChanged: (Float) ->
         },
         bottomBar = {
             NavigationBar(
-                containerColor = MaterialTheme.colorScheme.surfaceVariant
+                containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                tonalElevation = 12.dp,
+                shadowElevation = 16.dp
             ) {
                 NavigationBarItem(
                     selected = tab == 0,
@@ -250,12 +268,18 @@ fun GhadminoApp(onThemeChanged: (String) -> Unit, onFontScaleChanged: (Float) ->
                 NavigationBarItem(
                     selected = tab == 2,
                     onClick = { tab = 2 },
-                    icon = { Icon(Icons.Default.Settings, null) },
-                    label = { Text("بیشتر") }
+                    icon = { Icon(Icons.Default.Build, null) },
+                    label = { Text("ابزارها") }
                 )
                 NavigationBarItem(
                     selected = tab == 3,
                     onClick = { tab = 3 },
+                    icon = { Icon(Icons.Default.Apps, null) },
+                    label = { Text("بیشتر") }
+                )
+                NavigationBarItem(
+                    selected = tab == 4,
+                    onClick = { tab = 4 },
                     icon = { Icon(Icons.Default.Settings, null) },
                     label = { Text("تنظیمات") }
                 )
@@ -292,11 +316,12 @@ fun GhadminoApp(onThemeChanged: (String) -> Unit, onFontScaleChanged: (Float) ->
                 StatsRepository.load(context, goal),
                 goal
             )
-            2 -> MorePage(
+            2 -> ToolsPage(onOpen = { morePage = it })
+            3 -> MorePage(
                 profileName = profileName,
                 onOpen = { morePage = it }
             )
-            3 -> SettingsScreen(
+            4 -> SettingsScreen(
                 onProfile = { morePage = "profile" },
                 onHistory = { morePage = "history" },
                 onHealth = { morePage = "health" },
@@ -371,6 +396,21 @@ fun GhadminoApp(onThemeChanged: (String) -> Unit, onFontScaleChanged: (Float) ->
         "free" -> FullPageDialog("۲۰ قابلیت رایگان", onClose = { morePage = null }) {
             FreeFeaturesScreen()
         }
+        "speedometer" -> FullPageDialog("سرعت‌سنج GPS", onClose = { morePage = null }) {
+            SpeedometerScreen()
+        }
+        "gpsmap" -> FullPageDialog("نقشه GPS", onClose = { morePage = null }) {
+            GpsMapScreen()
+        }
+        "smartreminders" -> FullPageDialog("یادآوری هوشمند", onClose = { morePage = null }) {
+            SmartRemindersScreen()
+        }
+        "monthlyreport" -> FullPageDialog("گزارش ماهانه", onClose = { morePage = null }) {
+            MonthlyReportScreen()
+        }
+        "weight" -> FullPageDialog("وزن و کالری", onClose = { morePage = null }) {
+            WeightCalorieScreen()
+        }
 
         "goal" -> FullPageDialog("تنظیم هدف", onClose = { morePage = null }) {
             Column(
@@ -443,26 +483,93 @@ private fun HomePage(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        val homeContext = LocalContext.current
         Card(
             Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(28.dp),
+            elevation = CardDefaults.cardElevation(defaultElevation = 12.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
         ) {
             Column(
                 Modifier.padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Icon(Icons.Default.DirectionsWalk, null, Modifier.size(58.dp))
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    steps.toString(),
-                    style = MaterialTheme.typography.displayLarge,
-                    fontWeight = FontWeight.Bold
-                )
-                Text("قدم امروز", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(16.dp))
-                LinearProgressIndicator(progress = progress, Modifier.fillMaxWidth())
-                Spacer(Modifier.height(8.dp))
-                Text((progress * 100).toInt().toString() + "٪ از هدف " + goal)
+                val ringPrimary = MaterialTheme.colorScheme.primary
+                val ringTertiary = MaterialTheme.colorScheme.tertiary
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.size(240.dp)) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        val stroke = 36f
+                        drawArc(
+                            color = Color.Black.copy(alpha = 0.18f),
+                            startAngle = -90f, sweepAngle = 360f, useCenter = false,
+                            topLeft = Offset(stroke / 2, stroke / 2 + 10f),
+                            size = Size(size.width - stroke, size.height - stroke),
+                            style = Stroke(width = stroke, cap = StrokeCap.Round)
+                        )
+                        drawArc(
+                            color = ringPrimary.copy(alpha = 0.15f),
+                            startAngle = -90f, sweepAngle = 360f, useCenter = false,
+                            topLeft = Offset(stroke / 2, stroke / 2),
+                            size = Size(size.width - stroke, size.height - stroke),
+                            style = Stroke(width = stroke, cap = StrokeCap.Round)
+                        )
+                        if (progress > 0f) {
+                            drawArc(
+                                brush = Brush.sweepGradient(
+                                    listOf(ringPrimary, ringTertiary, ringPrimary)
+                                ),
+                                startAngle = -90f, sweepAngle = 360f * progress,
+                                useCenter = false,
+                                topLeft = Offset(stroke / 2, stroke / 2),
+                                size = Size(size.width - stroke, size.height - stroke),
+                                style = Stroke(width = stroke, cap = StrokeCap.Round)
+                            )
+                        }
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Default.DirectionsWalk, null, Modifier.size(40.dp))
+                        Text(
+                            steps.toString(),
+                            style = MaterialTheme.typography.displayMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text("قدم امروز", style = MaterialTheme.typography.titleMedium)
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Text((progress * 100).toInt().toString() + "٪ از هدف " + goal + " قدم")
+            }
+        }
+
+        // Adivery rewarded only; reward = +50 XP after a full watch.
+        Card(
+            Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("🎁 تبلیغ جایزه‌ای", fontWeight = FontWeight.Bold)
+                    Text("تماشا کن و ۵۰ امتیاز XP بگیر", style = MaterialTheme.typography.bodyMedium)
+                }
+                Button(onClick = {
+                    val activity = homeContext as? ComponentActivity
+                    if (activity == null) return@Button
+                    GhadminoAdsManager.showRewarded(
+                        activity,
+                        onReward = {
+                            LevelRepository.recordMission(homeContext)
+                            Toast.makeText(homeContext, "آفرین! ۵۰ امتیاز XP گرفتی 🎉", Toast.LENGTH_LONG).show()
+                        },
+                        onUnavailable = {
+                            Toast.makeText(homeContext, "تبلیغ جایزه‌ای هنوز آماده نیست؛ کمی بعد دوباره تلاش کن", Toast.LENGTH_LONG).show()
+                        }
+                    )
+                }) { Text("تماشا") }
             }
         }
 
@@ -500,6 +607,8 @@ private fun HomePage(
 
         Card(
             Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
         ) {
             Column(Modifier.padding(18.dp)) {
@@ -537,6 +646,48 @@ private fun HomePage(
     }
 }
 
+
+@Composable
+private fun ToolsPage(onOpen: (String) -> Unit) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text("ابزارها", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text("امکانات جدید قدمینو؛ همه رایگان و بدون هزینه.")
+        GhadminoBanner(modifier = Modifier.fillMaxWidth())
+        ToolCard("🚀", "سرعت‌سنج GPS", "سرعت لحظه‌ای، میانگین، بیشترین، مسافت و زمان") { onOpen("speedometer") }
+        ToolCard("🗺️", "نقشه GPS مسیر", "مسیر پیاده‌روی روی نقشه رایگان OpenStreetMap") { onOpen("gpsmap") }
+        ToolCard("💧", "یادآوری هوشمند", "یادآوری آب خوردن و راه رفتن، روی خود گوشی") { onOpen("smartreminders") }
+        ToolCard("📄", "گزارش ماهانه PDF", "گزارش ۳۰ روز اخیر به صورت PDF") { onOpen("monthlyreport") }
+        ToolCard("⚖️", "وزن و کالری", "ثبت وزن و نمودار سه‌بعدی وزن و کالری") { onOpen("weight") }
+        Spacer(Modifier.height(32.dp))
+    }
+}
+
+@Composable
+private fun ToolCard(emoji: String, title: String, description: String, onClick: () -> Unit) {
+    Card(
+        Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 10.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(18.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(emoji, style = MaterialTheme.typography.headlineMedium)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(description, style = MaterialTheme.typography.bodyMedium)
+            }
+            Button(onClick = onClick, shape = RoundedCornerShape(14.dp)) { Text("ورود") }
+        }
+    }
+}
+
 @Composable
 private fun MorePage(
     profileName: String,
@@ -559,6 +710,11 @@ private fun MorePage(
         MoreItem("🏃", "تمرین پیاده‌روی", "شروع، توقف و ثبت یک جلسه واقعی") { onOpen("workout") }
         MoreItem("📆", "برنامه افزایش قدم", "هدف‌گذاری تدریجی و قابل پیگیری") { onOpen("plan") }
         MoreItem("🧰", "۲۰ قابلیت رایگان", "۲۰ ابزار کاربردی برای منبع قدم، Health Connect، رکورد، هدف، خروجی و عیب‌یابی") { onOpen("free") }
+        MoreItem("🚀", "سرعت‌سنج GPS", "سرعت لحظه‌ای، میانگین، بیشترین، مسافت و زمان؛ رایگان") { onOpen("speedometer") }
+        MoreItem("🗺️", "نقشه GPS مسیر", "مسیر پیاده‌روی روی نقشه رایگان") { onOpen("gpsmap") }
+        MoreItem("💧", "یادآوری هوشمند", "یادآوری آب خوردن و راه رفتن، روی خود گوشی") { onOpen("smartreminders") }
+        MoreItem("📄", "گزارش ماهانه PDF", "گزارش ۳۰ روز اخیر به صورت PDF") { onOpen("monthlyreport") }
+        MoreItem("⚖️", "وزن و کالری", "ثبت وزن و نمودار سه‌بعدی وزن و کالری") { onOpen("weight") }
         GhadminoNativeAdCards(videoOnly = true)
         Spacer(Modifier.height(32.dp))
     }
@@ -652,7 +808,7 @@ fun StatCard(
         colors = CardDefaults.cardColors(
             containerColor = containerColor
         ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
     ) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 14.dp),

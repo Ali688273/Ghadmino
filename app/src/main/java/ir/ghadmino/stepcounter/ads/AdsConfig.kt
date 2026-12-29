@@ -47,4 +47,11 @@ object AdsConfig {
 
     const val ADIVERY_PRE_ROLL =
         "87a4a7f7-2935-4c21-a553-abd01a750f9b"
+
+    // Adivery rewarded placement (active in panel). Rewarded = Adivery only.
+    const val ADIVERY_REWARDED = "96e4e4c8-6fbd-4a47-b2e5-925a723a0d20"
+
+    // Native slot intentionally stays Tapsell video only (Ali's decision);
+    // no Adivery native placement. Empty = native uses Tapsell as before.
+    const val ADIVERY_NATIVE = ""
 }
