@@ -250,8 +250,7 @@ fun GhadminoApp(onThemeChanged: (String) -> Unit, onFontScaleChanged: (Float) ->
         bottomBar = {
             NavigationBar(
                 containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-                tonalElevation = 12.dp,
-                shadowElevation = 16.dp
+                tonalElevation = 12.dp
             ) {
                 NavigationBarItem(
                     selected = tab == 0,
