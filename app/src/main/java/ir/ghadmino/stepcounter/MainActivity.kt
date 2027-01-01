@@ -34,6 +34,7 @@ import ir.ghadmino.stepcounter.free.GpsMapScreen
 import ir.ghadmino.stepcounter.free.SmartRemindersScreen
 import ir.ghadmino.stepcounter.free.MonthlyReportScreen
 import ir.ghadmino.stepcounter.free.WeightCalorieScreen
+import ir.ghadmino.stepcounter.pro.ProToolsScreen
 import ir.ghadmino.stepcounter.level.LevelRepository
 import androidx.compose.material3.*
 import androidx.compose.ui.graphics.Color
@@ -410,6 +411,9 @@ fun GhadminoApp(onThemeChanged: (String) -> Unit, onFontScaleChanged: (Float) ->
         "weight" -> FullPageDialog("وزن و کالری", onClose = { morePage = null }) {
             WeightCalorieScreen()
         }
+        "protools" -> FullPageDialog("ابزارهای حرفه‌ای", onClose = { morePage = null }) {
+            ProToolsScreen(onGoalApplied = { goal = it })
+        }
 
         "goal" -> FullPageDialog("تنظیم هدف", onClose = { morePage = null }) {
             Column(
@@ -602,6 +606,42 @@ private fun HomePage(
             )
         }
 
+        // Remaining-to-goal helper (v1.0.3, additive; home design unchanged)
+        Card(
+            Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            elevation = CardDefaults.cardElevation(defaultElevation = 10.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)
+        ) {
+            Column(
+                Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val remaining = (goal - steps).coerceAtLeast(0)
+                if (remaining == 0) {
+                    Text(
+                        "🎉 هدف امروز کامل شد! آفرین",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text("هر قدم اضافه، یک رکورد تازه برای خودت است.")
+                } else {
+                    Text(
+                        "🎯 تا هدف امروز: " + remaining + " قدم",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    LinearProgressIndicator(
+                        progress = progress,
+                        modifier = Modifier.fillMaxWidth().height(10.dp)
+                    )
+                    Text(
+                        "حدود " + ((remaining + 99) / 100) + " دقیقه پیاده‌روی معمولی تا هدف مونده 🚶"
+                    )
+                }
+            }
+        }
+
         ManualActivityScreen(onChanged = onManualActivityChanged)
 
         Card(
@@ -655,6 +695,7 @@ private fun ToolsPage(onOpen: (String) -> Unit) {
         Text("ابزارها", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Text("امکانات جدید قدمینو؛ همه رایگان و بدون هزینه.")
         GhadminoBanner(modifier = Modifier.fillMaxWidth())
+        ToolCard("✨", "ابزارهای حرفه‌ای جدید", "آب روزانه، خواب، ضربان قلب، هدف هوشمند، تنفس، ارتفاع‌سنج و کارت امروز") { onOpen("protools") }
         ToolCard("🚀", "سرعت‌سنج GPS", "سرعت لحظه‌ای، میانگین، بیشترین، مسافت و زمان") { onOpen("speedometer") }
         ToolCard("🗺️", "نقشه GPS مسیر", "مسیر پیاده‌روی روی نقشه رایگان OpenStreetMap") { onOpen("gpsmap") }
         ToolCard("💧", "یادآوری هوشمند", "یادآوری آب خوردن و راه رفتن، روی خود گوشی") { onOpen("smartreminders") }
@@ -699,6 +740,7 @@ private fun MorePage(
         Text("امکانات قدمینو", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Text("بخش‌های کاربردی برنامه در صفحه‌های جداگانه قرار گرفته‌اند.")
         GhadminoBanner(modifier = Modifier.fillMaxWidth())
+        MoreItem("✨", "ابزارهای حرفه‌ای جدید", "آب، خواب، ضربان، هدف هوشمند، تنفس و کشش، ارتفاع و اشتراک امروز") { onOpen("protools") }
         MoreItem("🏆", "دستاوردها", "مدال‌ها و نشان‌های پیشرفت") { onOpen("achievements") }
         MoreItem("🎁", "امکانات رایگان", "ابزارها و قابلیت‌های در دسترس همه کاربران") { onOpen("free") }
         MoreItem("⭐", "سطح و XP", "سطح کاربر و میزان پیشرفت") { onOpen("level") }
