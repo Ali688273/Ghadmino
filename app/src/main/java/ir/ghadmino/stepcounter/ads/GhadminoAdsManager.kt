@@ -43,6 +43,9 @@ object GhadminoAdsManager {
     private var lastInterstitialAt = 0L
     private var lastInterstitialAttemptAt = 0L
     private var lastAppBackgroundAt = 0L
+    @Volatile private var appInForeground = false
+    @Volatile private var pendingAppOpenActivity: Activity? = null
+    @Volatile private var pendingAppOpenUntil = 0L
 
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -66,7 +69,16 @@ object GhadminoAdsManager {
                 if (isRewarded) callback?.invoke()
                 lastRewardActivity?.let { prepareRewarded(it) }
             }
-            override fun onAppOpenAdLoaded(placementId: String) { log("Adivery app-open loaded") }
+            override fun onAppOpenAdLoaded(placementId: String) {
+                log("Adivery app-open loaded")
+                val activity = pendingAppOpenActivity ?: return
+                if (!appInForeground || System.currentTimeMillis() > pendingAppOpenUntil) {
+                    pendingAppOpenActivity = null
+                    return
+                }
+                pendingAppOpenActivity = null
+                showAppOpen(activity)
+            }
             override fun onAppOpenAdShown(placementId: String) { log("Adivery app-open shown") }
             override fun onAppOpenAdClosed(placementId: String) { log("Adivery app-open closed") }
             override fun log(placementId: String, message: String) { log("Adivery: $message") }
@@ -79,8 +91,9 @@ object GhadminoAdsManager {
         if (activity.isFinishing || activity.isDestroyed) return
         runCatching { Adivery.prepareInterstitialAd(activity, AdsConfig.ADIVERY_INTERSTITIAL) }
             .onFailure { Log.w(TAG, "Could not prepare Adivery interstitial", it) }
-        runCatching { Adivery.prepareAppOpenAd(activity, AdsConfig.ADIVERY_APP_OPEN) }
-            .onFailure { Log.w(TAG, "Could not prepare Adivery app-open", it) }
+        // Do NOT prepare app-open here: Adivery auto-shows a prepared
+        // app-open ad on cold start, before any genuine return happened.
+        // It is prepared only in onAppForegrounded after the return gate.
         prepareRewarded(activity)
     }
 
@@ -207,11 +220,16 @@ object GhadminoAdsManager {
     }
 
     fun onAppBackgrounded() {
+        appInForeground = false
+        pendingAppOpenActivity = null
         lastAppBackgroundAt = System.currentTimeMillis()
     }
 
     fun onAppForegrounded(activity: Activity) {
+        appInForeground = true
         val now = System.currentTimeMillis()
+        // Cold start / first open: lastAppBackgroundAt is 0, never show.
+        // Only a genuine return after being away long enough may show.
         val wasAwayLongEnough = lastAppBackgroundAt > 0L &&
             now - lastAppBackgroundAt >= APP_OPEN_BACKGROUND_MS
         lastAppBackgroundAt = 0L
@@ -219,14 +237,26 @@ object GhadminoAdsManager {
         if (now - lastInterstitialAt < INTERSTITIAL_COOLDOWN_MS) return
 
         if (runCatching { Adivery.isLoaded(AdsConfig.ADIVERY_APP_OPEN) }.getOrDefault(false)) {
-            runCatching {
-                Adivery.showAppOpenAd(activity, AdsConfig.ADIVERY_APP_OPEN)
-                lastInterstitialAt = now
-            }.onFailure { Log.w(TAG, "Adivery app-open show failed", it) }
+            showAppOpen(activity)
         } else {
+            // Prepare only now that a genuine return is confirmed; the
+            // loaded callback shows it while this return is still fresh.
+            pendingAppOpenActivity = activity
+            pendingAppOpenUntil = now + 20_000L
             runCatching { Adivery.prepareAppOpenAd(activity, AdsConfig.ADIVERY_APP_OPEN) }
-                .onFailure { Log.w(TAG, "Could not refresh Adivery app-open", it) }
+                .onFailure {
+                    pendingAppOpenActivity = null
+                    Log.w(TAG, "Could not prepare Adivery app-open", it)
+                }
         }
+    }
+
+    private fun showAppOpen(activity: Activity) {
+        if (!appInForeground || activity.isFinishing || activity.isDestroyed) return
+        runCatching {
+            Adivery.showAppOpenAd(activity, AdsConfig.ADIVERY_APP_OPEN)
+            lastInterstitialAt = System.currentTimeMillis()
+        }.onFailure { Log.w(TAG, "Adivery app-open show failed", it) }
     }
 
     fun loadBanner(activity: Activity, container: ViewGroup) {

@@ -85,15 +85,26 @@ fun SpeedometerScreen() {
             PackageManager.PERMISSION_GRANTED
 
     fun begin() {
-        val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
-        val gpsOn = runCatching { lm.isProviderEnabled(LocationManager.GPS_PROVIDER) }.getOrDefault(false)
-        if (!gpsOn) {
-            Toast.makeText(context, "GPS گوشی خاموش است؛ روشنش کن تا سرعت دقیق شود", Toast.LENGTH_LONG).show()
+        val fine = ContextCompat.checkSelfPermission(
+            context, Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!fine) {
+            Toast.makeText(
+                context,
+                "مجوز موقعیت دقیق نیست؛ برای سرعت‌سنج، موقعیت دقیق را اجازه بده",
+                Toast.LENGTH_LONG
+            ).show()
         }
         startDistance = tracker.distanceMetersToday
         sessionStart = System.currentTimeMillis()
-        tracker.start()
-        running = true
+        running = tracker.start()
+        if (!running) {
+            Toast.makeText(
+                context,
+                "موقعیت گوشی روشن نیست؛ مکان‌یابی را روشن کن و دوباره شروع کن",
+                Toast.LENGTH_LONG
+            ).show()
+        }
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(

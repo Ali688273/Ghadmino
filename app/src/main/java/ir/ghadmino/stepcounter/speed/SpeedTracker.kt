@@ -13,12 +13,14 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
+import android.os.Build
+import android.os.Looper
 import android.os.SystemClock
 
 class SpeedTracker(private val context: Context) {
 
     val currentSpeedKmh: Float
-        get() = SpeedTrackerState.currentSpeedKmh
+        get() = SpeedTrackerState.currentSpeedKmhFresh()
 
     val averageSpeedKmh: Float
         get() = SpeedTrackerState.averageSpeedKmh
@@ -36,9 +38,7 @@ class SpeedTracker(private val context: Context) {
         get() = SpeedTrackerState.isRunning
 
     @SuppressLint("MissingPermission")
-    fun start() {
-        SpeedTrackerState.start(context.applicationContext)
-    }
+    fun start(): Boolean = SpeedTrackerState.start(context.applicationContext)
 
     fun stop() {
         SpeedTrackerState.stop(context.applicationContext)
@@ -77,71 +77,80 @@ private object SpeedTrackerState {
     private var lastStartElapsed = 0L
     private var lastLocation: Location? = null
     private var lastSpeedTimeMillis = 0L
+    private var lastElapsedNanos = 0L
+    private var lastUpdateElapsed = 0L
     private var smoothedSpeedKmh = 0f
 
+    fun currentSpeedKmhFresh(): Float =
+        if (lastUpdateElapsed > 0L && SystemClock.elapsedRealtime() - lastUpdateElapsed > 6_000L) 0f
+        else currentSpeedKmh
+
     @SuppressLint("MissingPermission")
-    fun start(context: Context) {
-        if (started) return
-        if (SystemClock.elapsedRealtime() - lastStartElapsed < 800L) return
-        lastStartElapsed = SystemClock.elapsedRealtime()
+    fun start(context: Context): Boolean {
+        if (started) return true
 
         val fineGranted = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.ACCESS_FINE_LOCATION
+            context, Manifest.permission.ACCESS_FINE_LOCATION
         ) == PackageManager.PERMISSION_GRANTED
         val coarseGranted = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.ACCESS_COARSE_LOCATION
+            context, Manifest.permission.ACCESS_COARSE_LOCATION
         ) == PackageManager.PERMISSION_GRANTED
-
-        if (!fineGranted && !coarseGranted) return
+        if (!fineGranted && !coarseGranted) return false
 
         load(context)
-
         val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
         val listener = object : LocationListener {
-            override fun onLocationChanged(location: Location) {
-                handleLocation(context, location)
+            override fun onLocationChanged(location: Location) = handleLocation(context, location)
+            override fun onLocationChanged(locations: MutableList<Location>) {
+                locations.lastOrNull()?.let { handleLocation(context, it) }
             }
+            @Deprecated("Deprecated in Android")
+            override fun onStatusChanged(provider: String?, status: Int, extras: android.os.Bundle?) = Unit
+            override fun onProviderEnabled(provider: String) = Unit
+            override fun onProviderDisabled(provider: String) = Unit
         }
 
-        try {
-            var registered = false
+        // Register each provider separately: GPS needs precise permission,
+        // and one provider failing (e.g. approximate-only permission) must
+        // not stop the others from delivering locations.
+        val providers = mutableListOf<String>()
+        if (fineGranted) providers += LocationManager.GPS_PROVIDER
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) providers += LocationManager.FUSED_PROVIDER
+        providers += LocationManager.NETWORK_PROVIDER
+        providers += LocationManager.PASSIVE_PROVIDER
 
-            if (manager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-                manager.requestLocationUpdates(
-                    LocationManager.GPS_PROVIDER,
-                    2000L,
-                    2f,
-                    listener
-                )
+        var registered = false
+        for (provider in providers) {
+            try {
+                if (!manager.allProviders.contains(provider)) continue
+                manager.requestLocationUpdates(provider, 1_000L, 0f, listener, Looper.getMainLooper())
                 registered = true
+            } catch (_: Exception) {
+                // Provider unavailable / not permitted; try the next one.
             }
-
-            if (manager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
-                manager.requestLocationUpdates(
-                    LocationManager.NETWORK_PROVIDER,
-                    5000L,
-                    5f,
-                    listener
-                )
-                registered = true
-            }
-
-            if (registered) {
-                currentListener = listener
-                locationManager = manager
-                started = true
-            }
-        } catch (_: SecurityException) {
         }
+        if (!registered) return false
+        currentListener = listener
+        locationManager = manager
+        started = true
+
+        // Seed with a fresh last-known location so speed shows at once.
+        for (provider in providers) {
+            try {
+                val last = manager.getLastKnownLocation(provider) ?: continue
+                val ageMs = System.currentTimeMillis() - last.time
+                if (ageMs in 0..30_000L) { handleLocation(context, last); break }
+            } catch (_: Exception) {
+            }
+        }
+        return true
     }
 
     private var locationManager: LocationManager? = null
     private var currentListener: LocationListener? = null
 
     private fun handleLocation(context: Context, location: Location) {
-        if (location.hasAccuracy() && location.accuracy > 60f) return
+        if (location.hasAccuracy() && location.accuracy > 100f) return
 
         val now = System.currentTimeMillis()
         val rawGpsSpeed = if (location.hasSpeed()) {
@@ -149,14 +158,17 @@ private object SpeedTrackerState {
         } else 0f
 
         val previous = lastLocation
-        val seconds = if (lastSpeedTimeMillis > 0L) {
+        val seconds = if (lastElapsedNanos > 0L && location.elapsedRealtimeNanos > lastElapsedNanos) {
+            (location.elapsedRealtimeNanos - lastElapsedNanos) / 1_000_000_000f
+        } else if (lastSpeedTimeMillis > 0L) {
             (now - lastSpeedTimeMillis) / 1000f
         } else 0f
 
         var calculatedSpeed = 0f
         if (previous != null && seconds >= 0.5f && seconds <= 10f) {
             val meters = previous.distanceTo(location)
-            if (meters >= 0f) {
+            // Ignore sub-3m GPS jitter when deriving speed from distance.
+            if (meters >= 3f) {
                 calculatedSpeed = (meters / seconds) * 3.6f
             }
         }
@@ -169,7 +181,9 @@ private object SpeedTrackerState {
             else -> 0f
         }
 
-        if (previous != null && seconds >= 0.5f && seconds <= 10f && speed >= 0.5f) {
+        if (previous != null && seconds >= 0.5f && seconds <= 10f &&
+            previous.distanceTo(location) in 0.5f..100f && speed <= 35f
+        ) {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val activeSeconds = prefs.getLong(KEY_ACTIVE_SECONDS, 0L) + seconds.toLong()
             val distance = prefs.getFloat(KEY_DISTANCE_METERS, 0f) + previous.distanceTo(location)
@@ -181,6 +195,8 @@ private object SpeedTrackerState {
 
         lastLocation = Location(location)
         lastSpeedTimeMillis = now
+        lastElapsedNanos = location.elapsedRealtimeNanos
+        lastUpdateElapsed = SystemClock.elapsedRealtime()
 
         speed = speed.coerceIn(0f, 35f)
 
@@ -268,6 +284,8 @@ private object SpeedTrackerState {
         started = false
         lastLocation = null
         lastSpeedTimeMillis = 0L
+        lastElapsedNanos = 0L
+        lastUpdateElapsed = 0L
         smoothedSpeedKmh = 0f
         currentSpeedKmh = 0f
     }
@@ -292,6 +310,8 @@ private object SpeedTrackerState {
         distanceMetersToday = 0f
         lastLocation = null
         lastSpeedTimeMillis = 0L
+        lastElapsedNanos = 0L
+        lastUpdateElapsed = 0L
         smoothedSpeedKmh = 0f
     }
 
